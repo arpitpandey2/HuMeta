@@ -97,7 +97,12 @@ def _open_saved(p) -> None:
                 st.session_state["profile_form_version"] = st.session_state.get("profile_form_version", 0) + 1
         st.rerun()
     except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as error:
-        st.error(f"Could not open the file: {error}")
+        st.error(
+            "This doesn't look like a HuMeta project or study profile. "
+            "Open the .json file you saved or exported from HuMeta."
+        )
+        with st.expander("Technical details"):
+            st.text(str(error))
 
 
 def _notes(p) -> None:

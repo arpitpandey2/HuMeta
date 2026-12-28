@@ -93,3 +93,53 @@ def test_link_opens_a_module():
     at.run()
     assert not _errors(at)
     assert at.session_state["app_mode"] == "7. Describe Existing Data"
+def test_invalid_study_file(monkeypatch):
+    import io
+    import streamlit as st
+
+    monkeypatch.setattr(
+        st, "file_uploader",
+        lambda *args, **kwargs: (
+            io.BytesIO(b"invalid json")
+            if kwargs.get("key") == "module1_import"
+            else None
+        ),
+    )
+
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.session_state["app_mode"] = "1. Describe Your Study"
+    at.run()
+    at.button(key="module1_import_go").click().run()
+
+    assert not at.exception
+    assert any("This doesn't look like" in e.value for e in at.error)
+
+    details = next(e for e in at.expander if e.label == "Technical details")
+    assert not details.proto.expanded
+
+def test_invalid_csv_file(monkeypatch):
+    import io
+    import streamlit as st
+    from oem.app.pages.analytics import PRIVATE
+
+    monkeypatch.setattr(
+        st, "file_uploader",
+        lambda *args, **kwargs: (
+            io.BytesIO(b"")
+            if kwargs.get("key") == "m5_upload"
+            else None
+        ),
+    )
+
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.session_state["app_mode"] = "5. Descriptive & Scale Analytics"
+    at.session_state["m5_source"] = PRIVATE
+    at.run()
+
+    assert not at.exception
+    assert any("We couldn't read this CSV file" in e.value for e in at.error)
+
+    details = next(e for e in at.expander if e.label == "Technical details")
+    assert not details.proto.expanded

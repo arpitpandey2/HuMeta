@@ -106,7 +106,13 @@ def _steps(flow, lib, publish_disabled: bool, publish_hint: str | None) -> None:
                 try:
                     df = pd.read_csv(upload)
                 except (UnicodeDecodeError, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
-                    st.error(f"Could not read the CSV: {error}")
+                    st.error(
+                        "We couldn't read this CSV file. "
+                        "Open it in a spreadsheet app, save it as a UTF-8 CSV file, "
+                        "and try uploading it again."
+                    )
+                    with st.expander("Technical details"):
+                        st.text(str(error))
         else:
             if has_plan:
                 st.info("Example data are synthetic, generated to look like your Module 2 variable plan's codebook. Use "
