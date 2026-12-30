@@ -572,6 +572,22 @@ def hide_closed_sidebar() -> None:
     st.html(CLOSED_SIDEBAR_CSS)
 
 
+# Streamlit fades the whole caption container with opacity: 0.6, dropping caption text, links, and inline badges
+# (e.g. :orange-badge[Beta] in the module bar) below WCAG 2.2 AA 4.5:1 (#150). Keep container opacity at 1 and
+# soften only caption text via color-mix so links and badges keep full contrast in light and dark themes.
+CAPTION_CONTRAST_CSS = (
+    "<style>"
+    '[data-testid="stCaptionContainer"]{opacity:1 !important;}'
+    '[data-testid="stCaptionContainer"] :is(p,li):not(li *){color:color-mix(in srgb,currentColor 75%,transparent);}'
+    "</style>"
+)
+
+
+def improve_caption_contrast() -> None:
+    """Keep captions, links, and inline badges at WCAG 2.2 AA contrast (call once per page run)."""
+    st.html(CAPTION_CONTRAST_CSS)
+
+
 def render_beta_banner() -> None:
     """The beta notice at the top of every page, until the visitor dismisses it for this session."""
     if st.session_state.get("beta_banner_dismissed"):
