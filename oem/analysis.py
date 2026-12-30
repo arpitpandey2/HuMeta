@@ -537,9 +537,81 @@ def results_tables(scales: list[Scale], reliabilities: dict[str, dict], correlat
     return {"reliability": rel, "correlations": correlations_table}
 
 
+PRIVATE_NOTICE = "PRIVATE: shows individual-level data. Check page 1 before sharing or publishing any chart."
+
+# Checks before a scatter plot from the private report is shared or published, with their sources. Each point in a
+# scatter plot is one person, so no sample size makes one safe by itself; minimum counts apply to groups.
+PUBLISHING_CHECKS = [
+    "Your consent forms and ethics (IRB) approval allow individual-level results to be shown.",
+    "No axis, label or other detail in the publication identifies a person (for example an ID, a date of birth, "
+    "an exact age, a class or school).",
+    "No point stands out enough that someone who knows a participant could recognise them, such as an extreme "
+    "score; if one does, leave it out or show the chart without it and say so.",
+    "Any group shown separately is not small. A common rule of thumb is at least 10 people behind any number or "
+    "data point (Brandt et al., 2009); for education records, 3 is often called the absolute minimum, "
+    "with 5 or 10 used to lower the risk further (PTAC, 2012).",
+]
+PUBLISHING_SOURCES = [
+    "Brandt, M., Franconi, L., Guerke, C., Hundepool, A., Lucarelli, M., Mol, J., Ritchie, F., Seri, G., &amp; "
+    "Welpton, R. (2009). <i>Guidelines for the checking of output based on microdata research</i>. ESSnet on "
+    "Statistical Disclosure Control. https://research.cbs.nl/casc/ESSnet/GuidelinesForOutputChecking_Dec2009.pdf",
+    "Privacy Technical Assistance Center (2012). <i>Frequently asked questions: Disclosure avoidance</i>. U.S. "
+    "Department of Education. https://studentprivacy.ed.gov/resources/frequently-asked-questions-disclosure-avoidance",
+]
+
+
+def scatter_series(points: pd.DataFrame, trend: bool = False) -> list[list[tuple[float, float]]]:
+    """The data for a scatter plot in the private report: one (x, y) per row, and, when asked and possible,
+    a straight least-squares trend line as a second series of two points."""
+    if points.empty:
+        return []
+    series = [list(zip(points["x"].astype(float), points["y"].astype(float)))]
+    if trend and len(points) >= 2 and points["x"].nunique() >= 2:
+        slope, intercept = np.polyfit(points["x"].astype(float), points["y"].astype(float), 1)
+        lo, hi = float(points["x"].min()), float(points["x"].max())
+        series.append([(lo, intercept + slope * lo), (hi, intercept + slope * hi)])
+    return series
+
+
+def scatter_drawing(points: pd.DataFrame, x_label: str, y_label: str, trend: bool = False,
+                    width: float = 480, height: float = 300):
+    """A scatter plot (one point per row) as a ReportLab drawing, for the private report only."""
+    from reportlab.graphics.charts.lineplots import LinePlot
+    from reportlab.graphics.shapes import Drawing, Group, String
+    from reportlab.graphics.widgets.markers import makeMarker
+    from reportlab.lib import colors
+
+    drawing = Drawing(width, height)
+    series = scatter_series(points, trend)
+    if not series:
+        drawing.add(String(10, height / 2, "No rows have values for both variables.", fontSize=9))
+        return drawing
+    plot = LinePlot()
+    plot.x, plot.y, plot.width, plot.height = 56, 40, width - 76, height - 60
+    plot.data = series
+    plot.lines[0].strokeColor = None
+    plot.lines[0].symbol = makeMarker("Circle", size=4, fillColor=colors.HexColor("#0072B2"),
+                                      strokeColor=colors.HexColor("#0072B2"))
+    if len(series) > 1:
+        plot.lines[1].strokeColor = colors.HexColor("#D55E00")
+        plot.lines[1].strokeWidth = 2
+        plot.lines[1].symbol = None
+    for axis in (plot.xValueAxis, plot.yValueAxis):
+        axis.labels.fontName, axis.labels.fontSize = "Helvetica", 7
+    drawing.add(plot)
+    drawing.add(String(plot.x + plot.width / 2, 8, x_label, textAnchor="middle", fontName="Helvetica", fontSize=8))
+    label = Group(String(0, 0, y_label, textAnchor="middle", fontName="Helvetica", fontSize=8))
+    label.transform = (0, 1, -1, 0, 14, plot.y + plot.height / 2)
+    drawing.add(label)
+    return drawing
+
+
 def pdf_report(title: str, n_rows: int, scales: list[Scale], score_desc: pd.DataFrame,
-               reliabilities: dict[str, dict], correlations_table: pd.DataFrame, method: str) -> bytes:
-    """A short PDF of the results tables (reportlab). Contains summary statistics only, no raw data."""
+               reliabilities: dict[str, dict], correlations_table: pd.DataFrame, method: str,
+               private: bool = False, scatters: list[dict] | None = None) -> bytes:
+    """A short PDF of the results tables (reportlab). By default it contains summary statistics only, no raw data,
+    and is safe to share. With private=True it also draws individual-level charts (each scatter in `scatters`, a
+    dict with points, x, y and trend), and marks every page as private."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import getSampleStyleSheet
@@ -569,7 +641,50 @@ def pdf_report(title: str, n_rows: int, scales: list[Scale], score_desc: pd.Data
         story += [Paragraph("Reliability (Cronbach's alpha, complete cases)", styles["Heading2"]), table(rel), Spacer(1, 10)]
     if not correlations_table.empty:
         story += [Paragraph("Correlations between scale scores", styles["Heading2"]), table(correlations_table)]
-    doc.build(story)
+    if not private:
+        doc.build(story)
+        return buffer.getvalue()
+
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import KeepTogether
+    warn = ParagraphStyle("private", parent=styles["BodyText"], textColor=colors.HexColor("#A63424"),
+                          fontName="Helvetica-Bold")
+    small = ParagraphStyle("sources", parent=styles["BodyText"], fontSize=8, leading=10)
+    story[1:1] = [Paragraph(PRIVATE_NOTICE, warn),
+                  Paragraph("This report shows individual responses: each point in a scatter plot is one row of your "
+                            "data. Keep it as securely as the data itself. Many studies publish scatter plots, but no "
+                            "sample size makes one safe by itself, because every point is one person. Before you "
+                            "share or publish a chart from this report, check that:", styles["BodyText"]),
+                  *[Paragraph(check, styles["BodyText"], bulletText="\u2022") for check in PUBLISHING_CHECKS],
+                  Paragraph("If you are unsure, share the standard report, which has summary statistics only.",
+                            styles["BodyText"]),
+                  *[Paragraph(source, small) for source in PUBLISHING_SOURCES],
+                  Spacer(1, 6)]
+    shown = [c for c in (scatters or []) if not c["points"].empty]
+    if shown:
+        story += [Spacer(1, 10)]
+        for i, chart in enumerate(shown):
+            n = len(chart["points"])
+            heading = [Paragraph("Individual-level charts (private)", styles["Heading2"])] if i == 0 else []
+            story += [KeepTogether([
+                *heading,
+                Paragraph(f"{chart['y']} by {chart['x']}", styles["Heading3"]),
+                scatter_drawing(chart["points"], chart["x"], chart["y"], chart.get("trend", False)),
+                Paragraph(f"{n:,} point{'s' if n != 1 else ''}, one per row with both values"
+                          + ("; the line is a straight least-squares trend." if chart.get("trend") else "."),
+                          styles["BodyText"])]), Spacer(1, 10)]
+    else:
+        story += [Spacer(1, 10), Paragraph("No individual-level charts were drawn in Step 4.", styles["BodyText"])]
+
+    def mark(canvas, _doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.setFillColor(colors.HexColor("#A63424"))
+        canvas.drawString(40, letter[1] - 28, PRIVATE_NOTICE)
+        canvas.drawString(40, 22, PRIVATE_NOTICE)
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=mark, onLaterPages=mark)
     return buffer.getvalue()
 
 

@@ -21,6 +21,12 @@ analyses without an account.
   does not save them, and they are gone when your session ends.
 * **Your work is kept by you**, in the project file you download. The portal
   has no accounts, database, or saved projects.
+* **Two Module 5 reports.** **Report (PDF)** has summary statistics only and is
+  safe to share. The **private report** also draws individual-level charts
+  (one point per row), is marked PRIVATE on every page, and is offered only
+  after you confirm you will check it before sharing. Its first page lists the
+  checks to make before publishing a chart (consent, identifying details,
+  outliers, small groups), with sources. Keep it as securely as the data.
 * **The portal never receives research data for sharing.** To share data, you
   deposit them yourself in the STEMEd+ Commons Library (Module 4
   helps you prepare); the policies of Knowledge Commons, the platform STEMEd+ Commons
