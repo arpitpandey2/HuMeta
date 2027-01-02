@@ -162,6 +162,10 @@ class Profile:
         """Term ids to offer for new answers (deprecated terms left out)."""
         return [t["id"] for t in self.vocab(vocab_id) if not t.get("deprecated")]
 
+    def element_def(self, element_id: str) -> dict | None:
+        """The element's definition, or None when this version of the profile does not have it."""
+        return next((e for e in self.definition["elements"] if e["id"] == element_id), None)
+
     def verified_eric(self) -> set[str]:
         return set(self.eric_status["verified"])
 
@@ -217,6 +221,8 @@ def json_schema(profile: Profile | None = None) -> dict:
     for path in MODULE_TEXT:
         put(path, text)
     put(("social_science", "ddi_record"), {"type": ["string", "null"], "format": "uri"})
+    if p.element_def("social_science.nationally_representative"):  # from 1.0.0-draft.6
+        put(("social_science", "nationally_representative"), {"type": ["boolean", "null"]})
     put(("humanities", "source_languages"), {"type": "array", "uniqueItems": True,
                                             "items": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]+)*$"}})
     put(("study", "care", "local_contexts_project"), {"type": ["string", "null"], "format": "uri"})
@@ -239,6 +245,14 @@ def json_schema(profile: Profile | None = None) -> dict:
             },
         },
     })
+    related_item = {"identifier": {"type": "string"}, "identifier_type": {"enum": ["DOI", "URL", "Handle", "ISBN", "ISSN", "ARK"]},
+                    "relation": {"type": "string"}}
+    related_def = p.element_def("resource.related") or {}
+    if related_def.get("resource_types"):  # from 1.0.0-draft.6: what the related resource is (DataCite resourceTypeGeneral)
+        related_item["resource_type"] = {"enum": [*related_def["resource_types"], None]}
+    extra_resource = {}
+    if p.element_def("resource.alternate_titles"):  # from 1.0.0-draft.6
+        extra_resource["alternate_titles"] = {"type": "array", "items": {"type": "string", "minLength": 1}}
     for module, label in MODULES.items():
         root[module]["type"] = ["object", "null"]
         root[module]["description"] = f"{label} module. Null or absent when the record does not use it."
@@ -258,6 +272,7 @@ def json_schema(profile: Profile | None = None) -> dict:
                 "required": ["title", "creators"],
                 "properties": {
                     "title": {"type": "string", "minLength": 1},
+                    **extra_resource,
                     "creators": {
                         "type": "array", "minItems": 1,
                         "items": {"type": "object", "additionalProperties": False, "required": ["name"], "properties": {
@@ -284,9 +299,7 @@ def json_schema(profile: Profile | None = None) -> dict:
                         "countries": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$"}},
                         "us_states": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]{2}$"}}}},
                     "related": {"type": "array", "items": {"type": "object", "additionalProperties": False,
-                        "required": ["identifier", "identifier_type", "relation"], "properties": {
-                            "identifier": {"type": "string"}, "identifier_type": {"enum": ["DOI", "URL", "Handle", "ISBN", "ISSN", "ARK"]},
-                            "relation": {"type": "string"}}}},
+                        "required": ["identifier", "identifier_type", "relation"], "properties": related_item}},
                 },
             },
             "study": root["study"],
@@ -296,6 +309,27 @@ def json_schema(profile: Profile | None = None) -> dict:
 
 
 # ------------------------------------------------------------------- records
+#: How a named related resource (a preregistration, a data management plan) is linked from the study.
+NAMED_RELATED = {"StudyRegistration": "IsDocumentedBy", "OutputManagementPlan": "IsDocumentedBy"}
+
+
+def related_link(resource: dict, resource_type: str) -> str:
+    """The identifier of the first related resource of this type (e.g. the preregistration), or ""."""
+    return next((r["identifier"] for r in resource.get("related") or [] if r.get("resource_type") == resource_type), "")
+
+
+def with_related_link(related: list[dict], resource_type: str, link: str | None) -> list[dict]:
+    """The related resources with the one of this type set to link (a DOI or URL), or removed when link is empty."""
+    kept = [r for r in related if r.get("resource_type") != resource_type]
+    link = (link or "").strip()
+    if not link:
+        return kept
+    doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", link, flags=re.I)
+    is_doi = doi.startswith("10.")
+    return kept + [{"identifier": doi if is_doi else link, "identifier_type": "DOI" if is_doi else "URL",
+                    "relation": NAMED_RELATED[resource_type], "resource_type": resource_type}]
+
+
 def _empty_section(section: str) -> dict:
     out: dict[str, Any] = {}
 
@@ -699,6 +733,8 @@ def _methods_text(record: dict, p: Profile, lib: Library | None = None) -> str |
     social = record.get("social_science") or {}
     if social.get("kind_of_data"):
         parts.append("Kind of data (DDI): " + p.term("kind_of_data", social["kind_of_data"])["ddi"]["code"] + ".")
+    if social.get("nationally_representative") is not None:
+        parts.append("Nationally representative sample: " + ("yes." if social["nationally_representative"] else "no."))
     for key, label in (("universe", "Universe"), ("geographic_unit", "Smallest geographic unit"),
                        ("response_rate", "Response rate"), ("weighting", "Weighting")):
         if (social.get(key) or "").strip():
@@ -763,7 +799,8 @@ def to_datacite_json(record: dict, lib: Library | None = None, profile: Profile 
     rtype = resource_type or res.get("resource_type") or "StudyRegistration"
     out: dict[str, Any] = {
         "types": {"resourceTypeGeneral": rtype, "resourceType": f"HuMeta {rtype}"},
-        "titles": [{"title": res["title"]}],
+        "titles": [{"title": res["title"]}] + [{"title": t, "titleType": "AlternativeTitle"}
+                                               for t in res.get("alternate_titles") or []],
         "creators": [],
         "publisher": {"name": res.get("publisher") or "Knowledge Commons"},
         "publicationYear": str(res.get("publication_year") or dt.date.today().year),
@@ -854,7 +891,8 @@ def to_datacite_json(record: dict, lib: Library | None = None, profile: Profile 
                                     for f in res["funding"]]
     if s["population"].get("sample_size") is not None:
         out["sizes"] = [f"N = {s['population']['sample_size']} participants"]
-    related = [{"relatedIdentifier": r["identifier"], "relatedIdentifierType": r["identifier_type"], "relationType": r["relation"]}
+    related = [{"relatedIdentifier": r["identifier"], "relatedIdentifierType": r["identifier_type"], "relationType": r["relation"],
+                **({"resourceTypeGeneral": r["resource_type"]} if r.get("resource_type") else {})}
                for r in res.get("related") or []]
     seen_instruments = set()
     for c in s.get("constructs", []):
@@ -991,7 +1029,7 @@ def to_datacite_xml(record: dict, lib: Library | None = None, profile: Profile |
             sub(creator, "affiliation", aff["name"])
     titles = sub(root, "titles")
     for t in data["titles"]:
-        sub(titles, "title", t["title"])
+        sub(titles, "title", t["title"], titleType=t.get("titleType"))
     sub(root, "publisher", data["publisher"]["name"])
     sub(root, "publicationYear", data["publicationYear"])
     sub(root, "resourceType", data["types"]["resourceType"], resourceTypeGeneral=data["types"]["resourceTypeGeneral"])
@@ -1009,7 +1047,8 @@ def to_datacite_xml(record: dict, lib: Library | None = None, profile: Profile |
     if data.get("relatedIdentifiers"):
         rel = sub(root, "relatedIdentifiers")
         for r in data["relatedIdentifiers"]:
-            sub(rel, "relatedIdentifier", r["relatedIdentifier"], relatedIdentifierType=r["relatedIdentifierType"], relationType=r["relationType"])
+            sub(rel, "relatedIdentifier", r["relatedIdentifier"], relatedIdentifierType=r["relatedIdentifierType"],
+                relationType=r["relationType"], resourceTypeGeneral=r.get("resourceTypeGeneral"))
     if data.get("sizes"):
         sizes = sub(root, "sizes")
         for size in data["sizes"]:

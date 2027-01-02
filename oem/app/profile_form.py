@@ -186,6 +186,17 @@ def record_form(record: dict, flow) -> dict | None:
                 help=tip("study.discipline", "From the ANZSRC 2020 Fields of Research: choose a group, or a whole division "
                          "marked (all). Type to search. " + ("Showing disciplines in the fields you chose above." if narrowed else
                          "For education studies, also choose the subject taught or learned.")))
+            alternate_titles = st.text_input(lab("Alternate titles (comma-separated)", "resource.alternate_titles"),
+                                             ", ".join(res.get("alternate_titles") or []), key=key("alttitles"),
+                                             placeholder="e.g., an acronym or the project's short name",
+                                             help=tip("resource.alternate_titles"))
+            c1, c2 = st.columns(2)
+            prereg = c1.text_input(lab("Preregistration (link or DOI)", "resource.related"),
+                                   profile.related_link(res, "StudyRegistration"), key=key("prereg"),
+                                   placeholder="e.g., https://osf.io/abcde", help=tip("resource.related"))
+            dmp = c2.text_input(lab("Data management plan (link or DOI)", "resource.related"),
+                                profile.related_link(res, "OutputManagementPlan"), key=key("dmp"),
+                                placeholder="e.g., a DMPTool plan's DOI", help=tip("resource.related"))
             c1, c2 = st.columns(2)
             keywords = c1.text_input(lab("Keywords (comma-separated)", "resource.keywords"), ", ".join(res.get("keywords") or []),
                                      key=key("keywords"), help=tip("resource.keywords"))
@@ -322,6 +333,12 @@ def record_form(record: dict, flow) -> dict | None:
                                                     social.get("geographic_unit") or "", key=key("geogunit"),
                                                     placeholder="e.g., county, school district, census tract",
                                                     help=tip("social_science.geographic_unit"))
+                    nat_rep_choices = {None: "Not recorded", True: "Yes", False: "No"}
+                    nationally_representative = st.selectbox(
+                        lab("Nationally representative sample", "social_science.nationally_representative"),
+                        list(nat_rep_choices), format_func=nat_rep_choices.get,
+                        index=list(nat_rep_choices).index(social.get("nationally_representative")),
+                        key=key("natrep"), help=tip("social_science.nationally_representative"))
                     response_rate = st.text_input(lab("Response rate", "social_science.response_rate"),
                                                   social.get("response_rate") or "", key=key("resprate"),
                                                   placeholder="e.g., AAPOR RR3 = 41%", help=tip("social_science.response_rate"))
@@ -339,8 +356,10 @@ def record_form(record: dict, flow) -> dict | None:
         if with_humanities:
             st.subheader("Arts and humanities")
             with more("Arts and humanities details (optional)"):
-                st.caption(f"Research activities come from [TaDiRAH]({TADIRAH_URL}). Sources, their time period, "
-                           "holdings, and rights are under Sources above.")
+                # Module 1 shows one step at a time, so point to the step by name, not "above".
+                st.caption(f"Research activities come from [TaDiRAH]({TADIRAH_URL}). To describe your sources, dates, "
+                           "where the sources are held and who can share them, go back to Step 4 (People and place) "
+                           "and open Sources.")
                 c1, c2 = st.columns(2)
                 with c1:
                     activities = multi("Research activities", "tadirah_activity", hum.get("research_activities"), "tadirah",
@@ -352,7 +371,14 @@ def record_form(record: dict, flow) -> dict | None:
                 with c2:
                     objects_of_study = st.text_area(lab("Works, creators, or objects studied", "humanities.objects_of_study"),
                                                     hum.get("objects_of_study") or "", key=key("objects"),
-                                                    help=tip("humanities.objects_of_study"), height=100)
+                                                    placeholder="Say which version you studied, e.g., a play's script, "
+                                                                "a rehearsal, a live performance or a recording; a text's "
+                                                                "edition or manuscript.",
+                                                    help=tip("humanities.objects_of_study",
+                                                             "Say which version you studied: for a play, the script, a "
+                                                             "rehearsal, a live performance, or a recording; for a text, "
+                                                             "the edition or manuscript. Give the date or edition if known."),
+                                                    height=100)
                 editorial = st.text_input(lab("Editorial or encoding standards", "humanities.editorial_standards"),
                                           hum.get("editorial_standards") or "", key=key("editorial"),
                                           placeholder="e.g., TEI P5, IIIF", help=tip("humanities.editorial_standards"))
@@ -423,7 +449,8 @@ def record_form(record: dict, flow) -> dict | None:
                              "affiliation": _blank(str(row.get("affiliation") or ""))})
     new = profile.empty_record(p, modules=tuple(m for m in profile.MODULES if profile.uses(record, m)))
     new["resource"].update({
-        "title": title.strip(), "creators": creators, "publisher": res.get("publisher") or "",
+        "title": title.strip(), "alternate_titles": [t.strip() for t in alternate_titles.split(",") if t.strip()],
+        "creators": creators, "publisher": res.get("publisher") or "",
         "publication_year": res.get("publication_year"), "resource_type": res.get("resource_type"),
         "identifier": res.get("identifier"),  # set when the study is registered (Module 3)
         "description": _blank(description),
@@ -434,7 +461,8 @@ def record_form(record: dict, flow) -> dict | None:
         "collection_dates": {"start": _blank(start), "end": _blank(end)} if (start.strip() or end.strip()) else None,
         "geography": {"countries": [c.strip().upper() for c in countries.split(",") if c.strip()], "us_states": states}
         if (countries.strip() or states) else None,
-        "related": res.get("related") or [],
+        "related": profile.with_related_link(profile.with_related_link(res.get("related") or [], "StudyRegistration", prereg),
+                                             "OutputManagementPlan", dmp),
     })
     ns = new["study"]
     ns["constructs"] = s.get("constructs") or []  # edited in Module 3
@@ -456,7 +484,8 @@ def record_form(record: dict, flow) -> dict | None:
     if with_social:
         new["social_science"].update({"kind_of_data": kind_of_data, "universe": _blank(universe),
                                       "geographic_unit": _blank(geographic_unit), "response_rate": _blank(response_rate),
-                                      "weighting": _blank(weighting), "ddi_record": _blank(ddi_record)})
+                                      "weighting": _blank(weighting), "ddi_record": _blank(ddi_record),
+                                      "nationally_representative": nationally_representative})
     if with_humanities:
         new["humanities"].update({"research_activities": activities, "objects_of_study": _blank(objects_of_study),
                                   "source_languages": [c.strip() for c in source_languages.split(",") if c.strip()],

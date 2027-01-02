@@ -68,13 +68,19 @@ and its website). All three are run by STEMEd+ Commons in the
   approving review from someone other than its author.
 * Workflows from first-time contributors run only after a maintainer approves
   them, and workflows triggered by comments always run the code on `main`.
+* The staging app, where maintainers try pull requests before merging, has no
+  secrets: code that hasn't been reviewed never runs next to a credential.
 * Workflow actions are pinned to exact commits, and Dependabot proposes updates
   as reviewed pull requests.
 * Library records must pass the library's JSON schema before they are published.
   The HuMeta profile is released as tagged versions, and the portal moves to a
   new profile release only through a reviewed update.
-* Releases are tagged from `main` with release notes. We are adding signed tags,
-  checksums, and a software bill of materials to each release.
+* Releases are tagged from `main` with release notes. The **Release files**
+  workflow attaches the source code, a software bill of materials (CycloneDX:
+  every Python package at its installed version), and SHA-256 checksums to each
+  release, and GitHub signs a build provenance attestation for every file. Check
+  a download with `gh attestation verify <file> --repo stemedplus/HuMeta`.
+  Signed tags are still to come.
 
 ## Finding and fixing vulnerabilities
 
@@ -104,6 +110,34 @@ We aim to deploy fixes within these times of confirming a problem:
    requires it) and redeploy.
 4. Tell the people affected, and the reporter, what happened and what changed.
 5. Record what we learned and update this policy if needed.
+
+## Backups and continuity
+
+HuMeta keeps almost nothing that exists in only one place, so recovering from a lost account, host or service
+means redeploying, not restoring.
+
+| What | Where it lives | If it's lost |
+| --- | --- | --- |
+| Code, library records, the HuMeta profile, documentation | The three public GitHub repositories, with full history | Restore from any clone, a release archive, or Software Heritage |
+| Each release | Its GitHub release (source archives, SBOM, checksums, signed provenance) and a deposit with its own DOI in the STEMEd+ Commons Library | Download it from either |
+| The running portal | Streamlit Community Cloud, built from `main`; it stores no user data | Redeploy from `main`, or run the Dockerfile on another host |
+| The library catalogue website | GitHub Pages, rebuilt daily from humeta-library | Rebuild with the Site workflow |
+| Researchers' studies and data | Their own deposits, with DOIs, in the STEMEd+ Commons Library; project files kept by the researchers | Not held by HuMeta |
+| The app's credentials | The hosting service's secrets only | Issue new ones (see "Access"); none are needed to recover the code |
+
+* **Archived copies.** [Software Heritage](https://www.softwareheritage.org/) archives public GitHub repositories.
+  Maintainers ask it to save the three repositories ("Save code now") after each release.
+* **Releases with DOIs.** After each tagged release, a maintainer deposits the release's source archive, SBOM and
+  checksums in the STEMEd+ Commons Library as a new version of the HuMeta software record. Each release then has its
+  own DOI, and every version is listed under one record. This is done by hand, so no repository holds a credential for
+  the Library.
+* **Accounts.** The `stemedplus` GitHub organization keeps at least two owners, so losing one account doesn't lock
+  the project out. Hosting and analytics accounts are tied to a project address, not a personal one.
+* **Monitoring.** The uptime check opens an issue when the portal stops answering and closes it when it's back.
+  Weekly checks confirm that the Docker image still builds and starts.
+* **Moving hosts.** If Streamlit Community Cloud is unavailable or no longer suitable, the portal runs from the
+  Dockerfile on any server, such as a university or cloud host, with the same secrets file. Sign-in needs only its
+  redirect address updated.
 
 ## Privacy practices
 

@@ -31,9 +31,11 @@ their data with common names and metadata, and sharing data responsibly.
    [humeta-profile](https://github.com/stemedplus/humeta-profile), with tagged releases; comment happens
    in its issues, and the portal moves to each release with `scripts/update_profile.py`.
 0b. **Field modules and a broader core.** Working groups for the Social Science module (done: DDI-based
-   fields, a link to the study's DDI record, and DDI-Codebook 2.5 export; next: ELSST topics, and a
-   DDI-Lifecycle export so construct-to-question links travel as DDI concepts, ideally with the DDI
-   Alliance) and the Arts and Humanities module. Broaden core
+   fields, a link to the study's DDI record, DDI-Codebook 2.5 export, and alignment with the ICPSR Metadata
+   Schema and DDI-Lifecycle 3.3 in profile 1.0.0-draft.6; next: ELSST topics, review of the DDI-Lifecycle
+   alignments, and a DDI-Lifecycle export of a study's instrument, item, variable, and construct links, so
+   each variable points to the question and instrument it came from and the construct it measures as DDI
+   references, ideally with the DDI Alliance) and the Arts and Humanities module. Broaden core
    vocabularies (disciplines, data collection methods such as archival research, ethnography, content and
    discourse analysis), add a section for non-human sources (texts, artworks, media, platform data), and
    revisit rules that assume measured constructs or human participants.
@@ -43,10 +45,14 @@ their data with common names and metadata, and sharing data responsibly.
    researchers pick individual library items, retire
    `catalogs/measure_catalog.json`, and move
    browsing (library, published studies, datasets) into one Explore page.
-2. **Test builder.** Assemble a form from items whose license allows it
-   (respecting `requires_item_ids`), export to Qualtrics import format, a
-   printable document, and a codebook; otherwise show instrument suggestions
-   with access routes.
+2. **Survey files.** Done: Module 2's Step 6 writes the variable plan as a
+   REDCap data dictionary and a Qualtrics Advanced Format file (`oem/survey.py`),
+   one per timepoint, with each question named for its HuMeta variable. Item
+   wording is written only when an instrument's terms allow it; otherwise the
+   item is a placeholder with its answer scale. Next: confirm both imports with
+   researchers who use REDCap and Qualtrics; a Qualtrics .qsf file (export tags,
+   survey flow); XLSForm for KoboToolbox and ODK; a printable document; and
+   choosing a subset of an item bank's items (such as the GCI's subtests).
 3. **Study design templates.** Pre/post, randomized, quasi-experimental and
    correlational designs that set timepoints, plus data-sharing consent
    language to include in IRB materials.
@@ -71,9 +77,12 @@ their data with common names and metadata, and sharing data responsibly.
 9. **Working groups.** Keep the Social Science and Arts and Humanities module
    groups going (see 0b), and form new groups when a task needs one, such as
    accessibility or training; each closes when its work is done.
-10. **Archived releases.** Archive every tagged release with its own DOI in the
-    STEMEd+ Commons Library, ideally through a GitHub connection built with
-    Knowledge Commons.
+10. **Archived releases.** Every tagged release gets its own DOI as a new
+    version of the HuMeta software record in the STEMEd+ Commons Library,
+    deposited by hand for now (see `SECURITY.md`, "Backups and continuity"), and
+    is saved to Software Heritage. Later: a GitHub connection, built with the
+    STEMEd+ Commons Library's hosts, that deposits releases without a stored
+    credential.
 11. **Yearly review.** Review this roadmap and HuMeta's governance once a year,
     share the results with the STEMEd+ governance group, and publish what
     changed.
